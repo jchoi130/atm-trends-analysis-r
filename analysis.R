@@ -1,8 +1,19 @@
 # ================================================================
-# MATH 2032 – R for Data Analytics
-# Assessment 2 – Project Part 2
-# R Script
+# MATH 2032 - R for Data Analytics
+# Assessment 2 - Project Part 2
+# ATM Trends Analysis in Australia
 # ================================================================
+#
+# Assignment workflow:
+# 1. Load ATM withdrawal data
+# 2. Load ATM and EFTPOS terminal data
+# 3. Join the datasets
+# 4. Create derived variables
+# 5. Produce plots and statistical summaries
+#
+# Beginner note:
+# If a package is missing, install it once in the Console, for example:
+# install.packages("readxl")
 
 # ---- Libraries ----
 library(readxl)
@@ -18,40 +29,48 @@ library(tidyr)
 # 1. ATM WITHDRAWAL DATA  (c04-1-hist.xlsx)
 # ================================================================
 
-# Load, skipping header text rows
+# The first 10 rows of the Excel file contain metadata, not monthly data.
+# skip = 10 starts reading from the row where the data series begin.
 atm <- read_excel("c04-1-hist.xlsx", skip = 10) %>%
-  # keep only first 3 columns (Date, withdrawals, value)
+  # Keep only the first 3 columns:
+  # date, number of withdrawals, and total withdrawal value.
   select(1:3) %>%
-  # give temporary names
+  # Give the columns simpler temporary names.
   rename(
     Date_raw = 1,
     withdrawals = 2,
     total_value = 3
   ) %>%
-  # convert to proper Date and standardise to first day of month
+  # Convert the Excel date to a normal R Date and standardise it to
+  # the first day of each month.
   mutate(
-    Date_raw = as.Date(Date_raw),                         # make sure it is Date
-    Date = make_date(year(Date_raw), month(Date_raw), 1)  # YYYY-mm-01
+    Date_raw = as.Date(Date_raw),
+    Date = make_date(year(Date_raw), month(Date_raw), 1)
   ) %>%
-  # drop old Date_raw and clean names
   select(Date, withdrawals, total_value) %>%
   clean_names()
-# atm now has: Date, withdrawals, total_value
+
+# atm now has:
+# date        = month
+# withdrawals = number of withdrawals, in thousands
+# total_value = total withdrawal value, in $ millions
 
 # ================================================================
 # 2. TERMINAL DATA  (Device_Statistics.xlsx)
-#    Quarterly data: march, june, september, december
+#    Quarterly data: March, June, September, December
 # ================================================================
 
 # ATM terminals sheet
 terminals_atm <- read_excel("Device_Statistics.xlsx", sheet = 1) %>%
-  clean_names()   # columns: year, march, june, september, december
+  clean_names()
 
 # EFTPOS terminals sheet
 terminals_eft <- read_excel("Device_Statistics.xlsx", sheet = 2) %>%
-  clean_names()   # same structure
+  clean_names()
 
-# ---- Pivot ATM terminals from wide (quarters) to long ----
+# ---- Pivot ATM terminals from wide format to long format ----
+# The Excel file has one row per year and one column per quarter.
+# pivot_longer() changes this into one row per quarter.
 terminals_atm_long <- terminals_atm %>%
   pivot_longer(
     cols = c("march", "june", "september", "december"),
@@ -91,20 +110,22 @@ terminals_eft_long <- terminals_eft %>%
 # 3. COMBINE DATASETS
 # ================================================================
 
-# Clean_names() changed "Date" → "date", so rename it back for joining
+# clean_names() changed "Date" to "date", so rename it back for joining.
 atm <- atm %>%
   rename(Date = date)
 
-# Now safely combine all three datasets
+# Combine ATM withdrawal data with ATM and EFTPOS terminal data.
 combined <- atm %>%
   left_join(terminals_atm_long, by = "Date") %>%
   left_join(terminals_eft_long, by = "Date") %>%
   arrange(Date)
 
-# Fill missing terminal values forward (assignment requirement)
+# Terminal counts are quarterly, but withdrawals are monthly.
+# na.locf() carries the most recent quarterly terminal count forward
+# until the next quarterly value appears.
 combined <- combined %>%
   mutate(
-    atm_terminals    = na.locf(atm_terminals, na.rm = FALSE),
+    atm_terminals = na.locf(atm_terminals, na.rm = FALSE),
     eftpos_terminals = na.locf(eftpos_terminals, na.rm = FALSE)
   )
 
@@ -114,12 +135,13 @@ combined <- combined %>%
 
 combined <- combined %>%
   mutate(
-    # withdrawals is in thousands, total_value in millions
+    # withdrawals is in thousands and total_value is in $ millions.
+    # This converts both into normal units before calculating averages.
     avg_withdrawal_size = (total_value * 1e6) / (withdrawals * 1e3),
-    avg_value_per_atm   = (total_value * 1e6) / atm_terminals,
-    decade              = floor(year(Date) / 10) * 10,
-    year_num            = year(Date),
-    month_num           = month(Date, label = TRUE, abbr = TRUE)
+    avg_value_per_atm = (total_value * 1e6) / atm_terminals,
+    decade = floor(year(Date) / 10) * 10,
+    year_num = year(Date),
+    month_num = month(Date, label = TRUE, abbr = TRUE)
   )
 
 # ================================================================
@@ -129,6 +151,7 @@ combined <- combined %>%
 # ----------------------------------------------------
 # A1. Distribution of Average Value per ATM Terminal
 # ----------------------------------------------------
+
 ggplot(combined, aes(avg_value_per_atm)) +
   geom_histogram(bins = 30) +
   labs(
@@ -148,18 +171,22 @@ ggplot(combined, aes(avg_value_per_atm, fill = factor(decade))) +
 combined %>%
   group_by(decade) %>%
   summarise(
-    mean   = mean(avg_value_per_atm, na.rm = TRUE),
+    mean = mean(avg_value_per_atm, na.rm = TRUE),
     median = median(avg_value_per_atm, na.rm = TRUE),
-    sd     = sd(avg_value_per_atm, na.rm = TRUE),
-    min    = min(avg_value_per_atm, na.rm = TRUE),
-    max    = max(avg_value_per_atm, na.rm = TRUE)
+    sd = sd(avg_value_per_atm, na.rm = TRUE),
+    min = min(avg_value_per_atm, na.rm = TRUE),
+    max = max(avg_value_per_atm, na.rm = TRUE)
   )
 
 # ----------------------------------------------------
 # A2. ATM Terminals vs Withdrawals (before/after 2010)
 # ----------------------------------------------------
-before_2010 <- combined %>% filter(year(Date) < 2010)
-after_2010  <- combined %>% filter(year(Date) >= 2010)
+
+before_2010 <- combined %>%
+  filter(year(Date) < 2010)
+
+after_2010 <- combined %>%
+  filter(year(Date) >= 2010)
 
 ggplot(before_2010, aes(atm_terminals, withdrawals)) +
   geom_point() +
@@ -180,7 +207,7 @@ ggplot(after_2010, aes(atm_terminals, withdrawals)) +
   )
 
 cor(before_2010$atm_terminals, before_2010$withdrawals, use = "complete.obs")
-cor(after_2010$atm_terminals,  after_2010$withdrawals,  use = "complete.obs")
+cor(after_2010$atm_terminals, after_2010$withdrawals, use = "complete.obs")
 
 summary(lm(withdrawals ~ atm_terminals, data = before_2010))
 summary(lm(withdrawals ~ atm_terminals, data = after_2010))
@@ -188,6 +215,7 @@ summary(lm(withdrawals ~ atm_terminals, data = after_2010))
 # ----------------------------------------------------
 # A3. Historical Trend in ATM Terminals
 # ----------------------------------------------------
+
 ggplot(combined, aes(Date, atm_terminals)) +
   geom_line() +
   labs(
@@ -201,6 +229,7 @@ summary(lm(atm_terminals ~ year_num, data = combined))
 # ----------------------------------------------------
 # A4. Monthly Pattern in Average Withdrawal Size
 # ----------------------------------------------------
+
 monthly_avg <- combined %>%
   group_by(month_num) %>%
   summarise(mean_avg_withdrawal = mean(avg_withdrawal_size, na.rm = TRUE))
